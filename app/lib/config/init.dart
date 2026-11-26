@@ -15,6 +15,7 @@ import 'package:localsend_app/pages/whats_new_page.dart';
 import 'package:localsend_app/provider/animation_provider.dart';
 import 'package:localsend_app/provider/app_arguments_provider.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
+import 'package:localsend_app/provider/mac_desktop_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/network/webrtc/signaling_provider.dart';
@@ -136,21 +137,28 @@ Future<RefenaContainer> preInit(List<String> args) async {
       await windowManager.setAlwaysOnTop(persistenceService.getAlwaysOnTop());
     }
     await WindowDimensionsController(persistenceService).initDimensionsConfiguration();
+    var openedFromHistoryWidget = false;
     if (args.contains(startHiddenFlag)) {
       // keep this app hidden
       startHidden = true;
     } else if (defaultTargetPlatform == TargetPlatform.macOS) {
-      startHidden = await isLaunchedAsLoginItem() && await getLaunchAtLoginMinimized();
+      final launchedAtLogin = await isLaunchedAsLoginItem();
+      openedFromHistoryWidget = await hasPendingMacHistoryWidgetRoute();
+      startHidden = openedFromHistoryWidget || (launchedAtLogin && await getLaunchAtLoginMinimized());
     }
 
     if (startHidden) {
-      unawaited(hideToTray());
+      unawaited(
+        hideToTray(
+          keepDockIcon: defaultTargetPlatform == TargetPlatform.macOS && (openedFromHistoryWidget || persistenceService.macHideMenuBar),
+        ),
+      );
     } else {
       unawaited(showFromTray());
     }
 
     if (defaultTargetPlatform == TargetPlatform.macOS) {
-      await setupStatusBar();
+      await setupStatusBar(visible: !persistenceService.macHideMenuBar);
     }
   }
 
@@ -268,7 +276,9 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
         ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
       });
 
-      await setupMethodCallHandler();
+      final desktop = ref.notifier(macDesktopProvider);
+      await setupMethodCallHandler(desktop.handleNativeCall);
+      desktop.start();
     } else {
       final args = ref.read(appArgumentsProvider);
       await ref.global.dispatchAsync(

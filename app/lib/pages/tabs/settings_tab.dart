@@ -8,6 +8,8 @@ import 'package:localsend_app/pages/changelog_page.dart';
 import 'package:localsend_app/pages/donation/donation_page.dart';
 import 'package:localsend_app/pages/settings/network_interfaces_page.dart';
 import 'package:localsend_app/pages/tabs/settings_tab_controller.dart';
+import 'package:localsend_app/provider/favorites_provider.dart';
+import 'package:localsend_app/provider/mac_desktop_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/provider/version_provider.dart';
@@ -119,6 +121,7 @@ class SettingsTab extends StatelessWidget {
                       },
                     ),
                   ],
+                  if (defaultTargetPlatform == TargetPlatform.macOS) const _MacDesktopSettings(),
                   if (checkPlatformIsDesktop()) ...[
                     _BooleanEntry(
                       label: t.settingsTab.general.launchAtStartup,
@@ -623,6 +626,51 @@ class SettingsTab extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _MacDesktopSettings extends StatelessWidget {
+  const _MacDesktopSettings();
+
+  @override
+  Widget build(BuildContext context) {
+    final ref = context.ref;
+    final settings = context.watch(macDesktopProvider);
+    final favorites = {
+      for (final favorite in context.watch(favoritesProvider)) favorite.fingerprint: favorite.alias,
+    };
+    return Column(
+      children: [
+        _BooleanEntry(
+          label: macDesktopText('Hide in menu bar', '在菜单栏隐藏'),
+          value: settings.hideMenuBar,
+          onChanged: (hidden) async => ref.notifier(macDesktopProvider).setMenuBarHidden(hidden),
+        ),
+        _SettingsEntry(
+          label: macDesktopText('Quick-send device', '快捷发送设备'),
+          child: CustomDropdownButton<String>(
+            value: favorites.containsKey(settings.fingerprint) ? settings.fingerprint! : '',
+            items: [
+              DropdownMenuItem(
+                value: '',
+                child: Text(macDesktopText('None', '未选择')),
+              ),
+              for (final favorite in favorites.entries)
+                DropdownMenuItem(
+                  value: favorite.key,
+                  child: Text(favorite.value, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (value) async => ref.notifier(macDesktopProvider).setTarget(value.isEmpty ? null : value),
+          ),
+        ),
+        _ButtonEntry(
+          label: macDesktopText('Open quick send', '打开快捷发送'),
+          buttonLabel: '⌃⌥S',
+          onTap: showMacQuickSend,
+        ),
+      ],
     );
   }
 }

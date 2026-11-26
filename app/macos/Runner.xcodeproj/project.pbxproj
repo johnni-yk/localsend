@@ -38,6 +38,11 @@
 		33CC10F32044A3C60003C045 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 33CC10F22044A3C60003C045 /* Assets.xcassets */; };
 		33CC10F62044A3C60003C045 /* MainMenu.xib in Resources */ = {isa = PBXBuildFile; fileRef = 33CC10F42044A3C60003C045 /* MainMenu.xib */; };
 		33CC11132044BFA00003C045 /* MainFlutterWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33CC11122044BFA00003C045 /* MainFlutterWindow.swift */; };
+		18F38AE40000000000000007 /* QuickSendDesktop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18F38AE40000000000000001 /* QuickSendDesktop.swift */; };
+		18F38AE40000000000000008 /* QuickSendWidgetSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18F38AE40000000000000002 /* QuickSendWidgetSupport.swift */; };
+		18F38AE40000000000000009 /* QuickSendWidgetSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18F38AE40000000000000002 /* QuickSendWidgetSupport.swift */; };
+		18F38AE4000000000000000A /* QuickSendWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18F38AE40000000000000003 /* QuickSendWidget.swift */; };
+		18F38AE4000000000000000B /* QuickSendWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 18F38AE40000000000000006 /* QuickSendWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -55,6 +60,13 @@
 			remoteGlobalIDString = 33CC111A2044C6BA0003C045;
 			remoteInfo = FLX;
 		};
+		18F38AE40000000000000010 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 33CC10E52044A3C60003C045 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 18F38AE4000000000000000D;
+			remoteInfo = QuickSendWidget;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -64,6 +76,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
+				18F38AE4000000000000000B /* QuickSendWidget.appex in Embed Foundation Extensions */,
 				053DADE72C8945EF00C3B4DE /* ShareExtension.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
@@ -112,6 +125,12 @@
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		C3B8682D6499CC218E0523B9 /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
 		CBF4462C3F5FC50BF6BF2B97 /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
+		18F38AE40000000000000001 /* QuickSendDesktop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickSendDesktop.swift; sourceTree = "<group>"; };
+		18F38AE40000000000000002 /* QuickSendWidgetSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickSendWidgetSupport.swift; sourceTree = "<group>"; };
+		18F38AE40000000000000003 /* QuickSendWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickSendWidget.swift; sourceTree = "<group>"; };
+		18F38AE40000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		18F38AE40000000000000005 /* QuickSendWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = QuickSendWidget.entitlements; sourceTree = "<group>"; };
+		18F38AE40000000000000006 /* QuickSendWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = QuickSendWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -164,6 +183,7 @@
 				33FAB671232836740065AC1E /* Runner */,
 				33CEB47122A05771004F2AC0 /* Flutter */,
 				053DADDB2C8945EF00C3B4DE /* ShareExtension */,
+				18F38AE4000000000000000C /* QuickSendWidget */,
 				33CC10EE2044A3C60003C045 /* Products */,
 				D73912EC22F37F3D000D13A0 /* Frameworks */,
 				D56CB2F58F756550B9F5851D /* Pods */,
@@ -174,6 +194,7 @@
 			isa = PBXGroup;
 			children = (
 				33CC10ED2044A3C60003C045 /* LocalSend.app */,
+				18F38AE40000000000000006 /* QuickSendWidget.appex */,
 				053DADDA2C8945EF00C3B4DE /* ShareExtension.appex */,
 			);
 			name = Products;
@@ -204,6 +225,8 @@
 		33FAB671232836740065AC1E /* Runner */ = {
 			isa = PBXGroup;
 			children = (
+				18F38AE40000000000000001 /* QuickSendDesktop.swift */,
+				18F38AE40000000000000002 /* QuickSendWidgetSupport.swift */,
 				33CC10F02044A3C60003C045 /* AppDelegate.swift */,
 				0543E87A2C8A93A9004AA8B7 /* ContentDropView.swift */,
 				33CC11122044BFA00003C045 /* MainFlutterWindow.swift */,
@@ -234,6 +257,16 @@
 				2F8CCFF0FAB783405F067709 /* Pods_Runner.framework */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		18F38AE4000000000000000C /* QuickSendWidget */ = {
+			isa = PBXGroup;
+			children = (
+				18F38AE40000000000000003 /* QuickSendWidget.swift */,
+				18F38AE40000000000000004 /* Info.plist */,
+				18F38AE40000000000000005 /* QuickSendWidget.entitlements */,
+			);
+			path = QuickSendWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -274,6 +307,7 @@
 			);
 			dependencies = (
 				33CC11202044C79F0003C045 /* PBXTargetDependency */,
+				18F38AE4000000000000000F /* PBXTargetDependency */,
 				053DADE62C8945EF00C3B4DE /* PBXTargetDependency */,
 			);
 			name = Runner;
@@ -284,6 +318,17 @@
 			productName = Runner;
 			productReference = 33CC10ED2044A3C60003C045 /* LocalSend.app */;
 			productType = "com.apple.product-type.application";
+		};
+		18F38AE4000000000000000D /* QuickSendWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 18F38AE40000000000000011 /* Build configuration list for PBXNativeTarget "QuickSendWidget" */;
+			buildPhases = (18F38AE4000000000000000E /* Sources */, );
+			buildRules = ();
+			dependencies = ();
+			name = QuickSendWidget;
+			productName = QuickSendWidget;
+			productReference = 18F38AE40000000000000006 /* QuickSendWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -333,6 +378,7 @@
 			projectRoot = "";
 			targets = (
 				33CC10EC2044A3C60003C045 /* Runner */,
+				18F38AE4000000000000000D /* QuickSendWidget */,
 				33CC111A2044C6BA0003C045 /* Flutter Assemble */,
 				053DADD92C8945EF00C3B4DE /* ShareExtension */,
 			);
@@ -478,8 +524,19 @@
 				05251DB32EA03617008503F6 /* Utilities.swift in Sources */,
 				053DADFD2C89F83400C3B4DE /* Shared.swift in Sources */,
 				05BAA8D02C8CE248003CFCF1 /* SecurityScopedResourceManager.swift in Sources */,
+				18F38AE40000000000000007 /* QuickSendDesktop.swift in Sources */,
+				18F38AE40000000000000008 /* QuickSendWidgetSupport.swift in Sources */,
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		18F38AE4000000000000000E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				18F38AE40000000000000009 /* QuickSendWidgetSupport.swift in Sources */,
+				18F38AE4000000000000000A /* QuickSendWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -495,6 +552,11 @@
 			isa = PBXTargetDependency;
 			target = 33CC111A2044C6BA0003C045 /* Flutter Assemble */;
 			targetProxy = 33CC111F2044C79F0003C045 /* PBXContainerItemProxy */;
+		};
+		18F38AE4000000000000000F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 18F38AE4000000000000000D /* QuickSendWidget */;
+			targetProxy = 18F38AE40000000000000010 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -922,6 +984,66 @@
 			};
 			name = Release;
 		};
+		18F38AE40000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 33CEB47722A0578A004F2AC0 /* Flutter-Generated.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = QuickSendWidget/QuickSendWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = 3W7H4PYMCV;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = QuickSendWidget/Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = org.localsend.localsendApp.QuickSendWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		18F38AE40000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 33CEB47722A0578A004F2AC0 /* Flutter-Generated.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = QuickSendWidget/QuickSendWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = 3W7H4PYMCV;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = QuickSendWidget/Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = org.localsend.localsendApp.QuickSendWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		18F38AE40000000000000014 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 33CEB47722A0578A004F2AC0 /* Flutter-Generated.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = QuickSendWidget/QuickSendWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = 3W7H4PYMCV;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = QuickSendWidget/Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = org.localsend.localsendApp.QuickSendWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Profile;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -961,6 +1083,16 @@
 				33CC111C2044C6BA0003C045 /* Debug */,
 				33CC111D2044C6BA0003C045 /* Release */,
 				338D0CEB231458BD00FA5F75 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		18F38AE40000000000000011 /* Build configuration list for PBXNativeTarget "QuickSendWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				18F38AE40000000000000012 /* Debug */,
+				18F38AE40000000000000013 /* Release */,
+				18F38AE40000000000000014 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

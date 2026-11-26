@@ -17,12 +17,25 @@ Future<void> configureWindowFrameAutosave({required bool enabled}) async {
   });
 }
 
-Future<void> setupStatusBar() async {
+Future<void> setupStatusBar({required bool visible}) async {
   await _methodChannel.invokeMethod('setupStatusBar', {
     'open': t.tray.open,
     'quit': t.tray.close,
+    'visible': visible,
   });
 }
+
+Future<void> setMacStatusBarVisible(bool visible) => _methodChannel.invokeMethod<void>('setStatusBarVisible', visible);
+
+Future<void> showMacQuickSend() => _methodChannel.invokeMethod<void>('showQuickSend');
+
+Future<bool> hasPendingMacHistoryWidgetRoute() async => await _methodChannel.invokeMethod<bool>('hasPendingHistoryWidgetRoute') ?? false;
+
+Future<void> updateMacQuickSendTarget(Map<String, Object?> target) => _methodChannel.invokeMethod<void>('updateQuickSendTarget', target);
+
+Future<void> updateMacQuickSendProgress(Map<String, Object?> progress) => _methodChannel.invokeMethod<void>('updateQuickSendProgress', progress);
+
+Future<void> setMacQuickSendPinVisible(bool visible) => _methodChannel.invokeMethod<void>('setQuickSendPinVisible', visible);
 
 Future<void> removeExistingDestinationAccess() async {
   await _methodChannel.invokeMethod('removeExistingDestinationAccess');
@@ -84,7 +97,9 @@ Stream<List<String>> get pendingStringsStream => _pendingStringsStreamController
 
 /// Sets up the method call handler.
 /// Any call from swift native code is dropped until this method is called.
-Future<void> setupMethodCallHandler() async {
+Future<void> setupMethodCallHandler(
+  Future<Object?> Function(MethodCall) handleDesktopCall,
+) async {
   _methodChannel.setMethodCallHandler((call) async {
     switch (call.method) {
       case 'onPendingFiles':
@@ -96,7 +111,10 @@ Future<void> setupMethodCallHandler() async {
       case 'showLocalSendFromMenuBar':
         await showFromTray();
         break;
+      default:
+        return handleDesktopCall(call);
     }
+    return null;
   });
 
   await _methodChannel.invokeMethod('methodChannelInitialized');

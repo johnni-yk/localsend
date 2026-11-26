@@ -68,12 +68,12 @@ Future<void> initTray() async {
   }
 }
 
-Future<void> hideToTray() async {
+Future<void> hideToTray({bool keepDockIcon = false}) async {
   await windowManager.hide();
   if (checkPlatform([TargetPlatform.macOS])) {
     // This will crash on Windows
     // https://github.com/localsend/localsend/issues/32
-    await windowManager.setSkipTaskbar(true);
+    await windowManager.setSkipTaskbar(!keepDockIcon);
   }
 
   // Disable animations

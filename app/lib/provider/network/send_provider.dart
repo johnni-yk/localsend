@@ -1,6 +1,9 @@
 import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/model/persistence/mac_transfer_history.dart';
 import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/send/sending_file.dart';
@@ -11,6 +14,7 @@ import 'package:localsend_app/pages/send_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
+import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/message_preview.dart';
@@ -89,11 +93,17 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     required Device target,
     required List<CrossFile> files,
     required bool background,
+    ({
+      void Function(String) sessionCreated,
+      Future<void> Function(bool) pinVisible,
+    })?
+    quickSend,
   }) async {
     // Pinned to the device the user picked, so the request is not sent at all
     // if someone else answers on that address.
     final client = ref.read(httpProvider).pinnedTo(target.fingerprint);
     final sessionId = _uuid.v4();
+    quickSend?.sessionCreated(sessionId);
     final createChecksums = ref.read(settingsProvider).createChecksums;
 
     // The ids are assigned upfront, so the checksums calculated below
@@ -285,13 +295,18 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
                 return;
               }
 
-              pin = await showDialog<String>(
-                context: Routerino.context, // ignore: use_build_context_synchronously
-                builder: (_) => PinDialog(
-                  obscureText: true,
-                  showInvalidPin: !pinFirstAttempt,
-                ),
-              );
+              await quickSend?.pinVisible(true);
+              try {
+                pin = await showDialog<String>(
+                  context: Routerino.context, // ignore: use_build_context_synchronously
+                  builder: (_) => PinDialog(
+                    obscureText: true,
+                    showInvalidPin: !pinFirstAttempt,
+                  ),
+                );
+              } finally {
+                await quickSend?.pinVisible(false);
+              }
 
               pinFirstAttempt = false;
 
@@ -425,7 +440,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         ref.global.dispatch(NavigateAction.popUntilRoot());
       }
 
-      closeSession(sessionId);
+      if (quickSend == null) closeSession(sessionId);
       return;
     }
 
@@ -481,7 +496,11 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     // foreground, because Android 12+ rejects starting a foreground service from the background.
     TransferNotification.start(sessionId: sessionId, receiving: false);
 
-    await _sendLoop(sessionId, sendingFiles);
+    await _sendLoop(
+      sessionId,
+      sendingFiles,
+      retainCompleted: quickSend != null,
+    );
   }
 
   /// Tells the discovery whether [target] could be reached at the address it
@@ -545,7 +564,11 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     );
   }
 
-  Future<void> _sendLoop(String sessionId, Map<String, SendingFile> files) async {
+  Future<void> _sendLoop(
+    String sessionId,
+    Map<String, SendingFile> files, {
+    required bool retainCompleted,
+  }) async {
     state = state.updateSession(
       sessionId: sessionId,
       state: (s) => s?.copyWith(startTime: DateTime.now().millisecondsSinceEpoch),
@@ -556,10 +579,10 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       files: files.values.toList(),
     );
 
-    _finish(sessionId: sessionId);
+    _finish(sessionId: sessionId, retainCompleted: retainCompleted);
   }
 
-  void _finish({required String sessionId}) {
+  void _finish({required String sessionId, bool retainCompleted = false}) {
     final sessionState = state[sessionId];
     if (sessionState == null) {
       return;
@@ -572,7 +595,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       _logger.info('Transfer was canceled.');
     } else {
       final hasError = ref.read(fileTransferProvider).getStatuses(sessionId).any((status) => status == FileStatus.failed);
-      if (!hasError && sessionState.background == true) {
+      if (!hasError && sessionState.background == true && !retainCompleted) {
         // close session because everything is fine and it is in background
         closeSession(sessionId);
         _logger.info('Transfer finished and session removed.');
@@ -719,7 +742,35 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
                   progress: 1,
                 );
             _updateForegroundServiceProgress(sessionId);
-            ref.notifier(fileTransferProvider).setStatus(sessionId: sessionId, fileId: event.fileId, status: FileStatus.finished);
+            ref
+                .notifier(fileTransferProvider)
+                .setStatus(
+                  sessionId: sessionId,
+                  fileId: event.fileId,
+                  status: FileStatus.finished,
+                );
+            final file = sessionState.files[event.fileId];
+            if (defaultTargetPlatform == TargetPlatform.macOS && file != null && (file.file.fileType != FileType.text || file.path != null)) {
+              try {
+                await ref
+                    .read(persistenceProvider)
+                    .recordMacSentFile(
+                      MacTransferHistoryEntry(
+                        id: file.file.id,
+                        name: file.file.fileName,
+                        kind: file.file.fileType.name,
+                        completedAt: DateTime.now(),
+                        sent: true,
+                      ),
+                    );
+              } catch (error, stackTrace) {
+                _logger.warning(
+                  'Could not save the sent file to history.',
+                  error,
+                  stackTrace,
+                );
+              }
+            }
           case HttpUploadFileFailedEvent():
             _logger.warning('Error while sending file ${state[sessionId]?.files[event.fileId]?.file.fileName}: ${event.error}');
             ref.notifier(fileTransferProvider).setStatus(sessionId: sessionId, fileId: event.fileId, status: FileStatus.failed);
@@ -836,7 +887,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   }
 
   /// Closes the session
-  void closeSession(String sessionId) {
+  void closeSession(String sessionId, {bool clearSelection = true}) {
     final sessionState = state[sessionId];
     if (sessionState == null) {
       return;
@@ -845,7 +896,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     _hashCancelTokens.remove(sessionId)?.cancel();
     _prepareUploadCancelTokens.remove(sessionId)?.cancel();
     state = state.removeSession(ref, sessionId);
-    if (sessionState.status == SessionStatus.finished && ref.read(settingsProvider).sendMode == SendMode.single) {
+    if (clearSelection && sessionState.status == SessionStatus.finished && ref.read(settingsProvider).sendMode == SendMode.single) {
       // clear selected files
       ref.redux(selectedSendingFilesProvider).dispatch(ClearSelectionAction());
     }

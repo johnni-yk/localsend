@@ -14,6 +14,8 @@ enum DockIcon: CaseIterable {
 class AppDelegate: FlutterAppDelegate {
     private var statusItem: NSStatusItem?
     private var channel: FlutterMethodChannel?
+    @MainActor private lazy var quickSend = QuickSendDesktop()
+    private var widgetRoutes = QuickSendWidgetRoutes()
     private var pendingFilesObservation: Defaults.Observation?
     private var pendingStringsObservation: Defaults.Observation?
     private var isLaunchedAsLoginItem: Bool?
@@ -28,9 +30,18 @@ class AppDelegate: FlutterAppDelegate {
         return false
     }
     
-    func registerMethodChannel(binaryMessenger: FlutterBinaryMessenger) {
+    @MainActor func registerMethodChannel(binaryMessenger: FlutterBinaryMessenger) {
         channel = FlutterMethodChannel(name: "main-delegate-channel", binaryMessenger: binaryMessenger)
-        channel?.setMethodCallHandler(handleFlutterCall)
+        channel?.setMethodCallHandler { [weak self] call, result in
+            DispatchQueue.main.async {
+                guard let self else {
+                    result(FlutterMethodNotImplemented)
+                    return
+                }
+                self.handleFlutterCall(call, result: result)
+            }
+        }
+        quickSend.channel = channel
     }
 
     override func applicationDidFinishLaunching(_ notification: Notification) {
@@ -46,6 +57,12 @@ class AppDelegate: FlutterAppDelegate {
         pendingLoginItemResults.removeAll()
         
         restoreDestinationFolderAccess()
+        quickSend.startShortcut()
+    }
+
+    override func applicationWillTerminate(_ notification: Notification) {
+        quickSend.stopShortcut()
+        quickSend.clearWidgetStatus()
     }
     
     override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -77,6 +94,7 @@ class AppDelegate: FlutterAppDelegate {
     }
     
     private func setupStatusBarItem(i18n: [String: String]) {
+        guard statusItem == nil else { return }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem?.button {
             let image = NSImage(named: "StatusBarItemIcon")
@@ -148,9 +166,36 @@ class AppDelegate: FlutterAppDelegate {
             /// Any call to the channel is dropped until methodChannelInitialized is called from Flutter
             setupPendingItemsObservation()
             result(nil)
+            quickSend.markReady()
+            if let route = widgetRoutes.markReady() { openWidgetRoute(route) }
         case "setupStatusBar":
-            let i18n = call.arguments as! [String: String]
-            setupStatusBarItem(i18n: i18n)
+            guard let arguments = call.arguments as? [String: Any],
+                  let open = arguments["open"] as? String, let quit = arguments["quit"] as? String,
+                  let visible = arguments["visible"] as? Bool else {
+                result(FlutterError(code: "INVALID_ARGUMENT", message: "Expected status bar options", details: nil))
+                return
+            }
+            setupStatusBarItem(i18n: ["open": open, "quit": quit])
+            statusItem?.isVisible = visible
+            result(nil)
+        case "setStatusBarVisible":
+            guard let visible = call.arguments as? Bool else {
+                result(FlutterError(code: "INVALID_ARGUMENT", message: "Expected status bar visibility", details: nil))
+                return
+            }
+            statusItem?.isVisible = visible
+            result(nil)
+        case "showQuickSend":
+            quickSend.showQuickSend()
+            result(nil)
+        case "updateQuickSendTarget":
+            if let arguments = call.arguments as? [String: Any] { quickSend.updateTarget(arguments) }
+            result(nil)
+        case "updateQuickSendProgress":
+            if let arguments = call.arguments as? [String: Any] { quickSend.updateProgress(arguments) }
+            result(nil)
+        case "setQuickSendPinVisible":
+            if let visible = call.arguments as? Bool { quickSend.setPinVisible(visible) }
             result(nil)
         case "restoreWindowFrame":
             guard let window = mainFlutterWindow else {
@@ -229,6 +274,8 @@ class AppDelegate: FlutterAppDelegate {
                 // The launch Apple event is only available in `applicationDidFinishLaunching`.
                 pendingLoginItemResults.append(result)
             }
+        case "hasPendingHistoryWidgetRoute":
+            result(widgetRoutes.hasPendingHistory)
         case "isReduceMotionEnabled":
             result(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         case "openFirewallSettings":
@@ -292,13 +339,22 @@ class AppDelegate: FlutterAppDelegate {
 
     override func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
-            if url.isFileURL {
+            if url.scheme == QuickSendWidgetRoute.scheme {
+                if let route = widgetRoutes.accept(url) { openWidgetRoute(route) }
+            } else if url.isFileURL {
                 if let fileBookmark = createBookmarkForFile(at: url) {
                     Defaults[.pendingFiles].append(fileBookmark)
                 }
             } else {
                 Defaults[.pendingStrings].append(url.absoluteString)
             }
+        }
+    }
+
+    @MainActor private func openWidgetRoute(_ route: QuickSendWidgetRoute) {
+        switch route {
+        case .main: showLocalSendFromMenuBar()
+        case .history: quickSend.showHistory()
         }
     }
     // END: handle opened files

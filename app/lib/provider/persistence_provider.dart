@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/color_mode.dart';
 import 'package:localsend_app/model/persistence/favorite_device.dart';
+import 'package:localsend_app/model/persistence/mac_transfer_history.dart';
 import 'package:localsend_app/model/persistence/quick_save_mode.dart';
 import 'package:localsend_app/model/persistence/receive_history_entry.dart';
 import 'package:localsend_app/model/send_mode.dart';
@@ -54,6 +55,9 @@ const _stunServers = 'ls_stun_servers';
 
 // Received file history
 const _receiveHistory = 'ls_receive_history';
+const _macSentHistory = 'ls_macos_sent_history';
+const _macHideMenuBar = 'ls_macos_hide_menu_bar';
+const _macQuickSendFingerprint = 'ls_macos_quick_send_fingerprint';
 
 // Favorites
 const _favorites = 'ls_favorites';
@@ -263,6 +267,45 @@ class PersistenceService {
   Future<void> setReceiveHistory(List<ReceiveHistoryEntry> entries) async {
     final historyRaw = entries.map((entry) => jsonEncode(entry.toJson())).toList();
     await _prefs.setStringList(_receiveHistory, historyRaw);
+  }
+
+  List<MacTransferHistoryEntry> getMacSentHistory() {
+    final history = _prefs.getStringList(_macSentHistory) ?? [];
+    return history
+        .map(
+          (entry) => MacTransferHistoryEntry.fromJson(
+            jsonDecode(entry) as Map<String, dynamic>,
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> recordMacSentFile(MacTransferHistoryEntry entry) async {
+    if (!isSaveToHistory()) return;
+    final history = mergeMacTransferHistory([
+      getMacSentHistory(),
+      [entry],
+    ], limit: 30);
+    await _prefs.setStringList(
+      _macSentHistory,
+      history.map((entry) => jsonEncode(entry.toJson())).toList(),
+    );
+  }
+
+  bool get macHideMenuBar => _prefs.getBool(_macHideMenuBar) ?? false;
+
+  Future<void> setMacHideMenuBar(bool value) async {
+    await _prefs.setBool(_macHideMenuBar, value);
+  }
+
+  String? get macQuickSendFingerprint => _prefs.getString(_macQuickSendFingerprint);
+
+  Future<void> setMacQuickSendFingerprint(String? fingerprint) async {
+    if (fingerprint == null) {
+      await _prefs.remove(_macQuickSendFingerprint);
+    } else {
+      await _prefs.setString(_macQuickSendFingerprint, fingerprint);
+    }
   }
 
   List<FavoriteDevice> getFavorites() {
