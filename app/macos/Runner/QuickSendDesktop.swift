@@ -11,9 +11,87 @@ private func copy(_ english: String, _ chinese: String) -> String {
     Locale.preferredLanguages.first?.hasPrefix("zh") == true ? chinese : english
 }
 
+private struct QuickSendShortcut: Equatable {
+    static let `default` = Self(keyCode: UInt32(kVK_ANSI_S), modifiers: UInt32(controlKey | optionKey), key: "S")
+    private static let modifierKeys: [(flag: NSEvent.ModifierFlags, carbon: UInt32, symbol: String)] = [
+        (.control, UInt32(controlKey), "⌃"),
+        (.option, UInt32(optionKey), "⌥"),
+        (.shift, UInt32(shiftKey), "⇧"),
+        (.command, UInt32(cmdKey), "⌘"),
+    ]
+
+    let keyCode: UInt32
+    let modifiers: UInt32
+    let key: String
+
+    private init(keyCode: UInt32, modifiers: UInt32, key: String) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+        self.key = key
+    }
+
+    init?(event: NSEvent) {
+        let modifiers = Self.modifierKeys.reduce(UInt32(0)) {
+            event.modifierFlags.contains($1.flag) ? $0 | $1.carbon : $0
+        }
+        let keyCode = UInt32(event.keyCode)
+        guard let characters = event.characters(byApplyingModifiers: []) ?? event.charactersIgnoringModifiers,
+              let key = Self.keyLabel(characters),
+              Self.isValid(keyCode: keyCode, modifiers: modifiers, key: key) else { return nil }
+        self.init(keyCode: keyCode, modifiers: modifiers, key: key)
+    }
+
+    init?(stored: [String: Any]?) {
+        guard let keyCode = stored?["keyCode"] as? UInt32,
+              let modifiers = stored?["modifiers"] as? UInt32,
+              let key = stored?["key"] as? String,
+              Self.isValid(keyCode: keyCode, modifiers: modifiers, key: key) else { return nil }
+        self.init(keyCode: keyCode, modifiers: modifiers, key: key)
+    }
+
+    private static func isValid(keyCode: UInt32, modifiers: UInt32, key: String) -> Bool {
+        guard keyCode < 128, !key.isEmpty,
+              modifiers & UInt32(controlKey | optionKey | cmdKey) != 0,
+              modifiers & ~UInt32(controlKey | optionKey | shiftKey | cmdKey) == 0 else { return false }
+        // Keep the quick-send panel's Paste and Close shortcuts available.
+        return modifiers != UInt32(cmdKey) || (key != "V" && key != "W")
+    }
+
+    var stored: [String: Any] { ["keyCode": keyCode, "modifiers": modifiers, "key": key] }
+
+    var label: String {
+        Self.modifierKeys.filter { modifiers & $0.carbon != 0 }.map(\.symbol).joined() + key
+    }
+
+    private static func keyLabel(_ characters: String) -> String? {
+        guard let scalar = characters.unicodeScalars.first else { return nil }
+        switch Int(scalar.value) {
+        case NSF1FunctionKey...NSF20FunctionKey: return "F\(Int(scalar.value) - NSF1FunctionKey + 1)"
+        case NSUpArrowFunctionKey: return "↑"
+        case NSDownArrowFunctionKey: return "↓"
+        case NSLeftArrowFunctionKey: return "←"
+        case NSRightArrowFunctionKey: return "→"
+        case NSDeleteFunctionKey: return "⌦"
+        case 0x03, 0x0D: return "↩"
+        case 0x09: return "⇥"
+        case 0x1B: return "⎋"
+        case 0x20: return "␣"
+        case 0x08, 0x7F: return "⌫"
+        default:
+            guard !CharacterSet.controlCharacters.contains(scalar),
+                  scalar.properties.generalCategory != .privateUse else { return nil }
+            return characters.uppercased()
+        }
+    }
+}
+
 @MainActor
 final class QuickSendDesktop {
+    private static let shortcutPreference = "quickSendShortcut"
+    private static let shortcutSignature: OSType = 0x4C535153
+
     var channel: FlutterMethodChannel?
+    var shortcutDidChange: (() -> Void)?
 
     private let model = QuickSendModel()
     private let historyModel = TransferHistoryModel()
@@ -21,21 +99,53 @@ final class QuickSendDesktop {
     private var historyPanel: DesktopPanel?
     private var dropView: QuickSendDropView?
     private var historyTimer: Timer?
-    private var shortcut: EventHotKeyRef?
+    private var screenChanges: NSObjectProtocol?
+    private var shortcut: (reference: EventHotKeyRef, id: UInt32, combination: QuickSendShortcut)?
     private var shortcutHandler: EventHandlerRef?
+    private var shortcutEditorOpen = false
     private var ready = false
     private var busy = false
     private var restoreAfterPin = false
 
+    deinit {
+        if let screenChanges { NotificationCenter.default.removeObserver(screenChanges) }
+    }
+
+    private var savedShortcut: QuickSendShortcut {
+        QuickSendShortcut(stored: UserDefaults.standard.dictionary(forKey: Self.shortcutPreference)) ?? .default
+    }
+
+    var shortcutStatus: (label: String, registered: Bool) {
+        ((shortcut?.combination ?? savedShortcut).label, shortcut != nil)
+    }
+
+    var shortcutValue: [String: Any] {
+        ["label": shortcutStatus.label, "registered": shortcutStatus.registered]
+    }
+
     func startShortcut() {
-        guard shortcutHandler == nil else { return }
+        let status = registerShortcut(savedShortcut)
+        if status != noErr {
+            NSLog("LocalSend could not register the quick-send shortcut: %d", status)
+        }
+        shortcutDidChange?()
+    }
+
+    private func installShortcutHandler() -> OSStatus {
+        guard shortcutHandler == nil else { return noErr }
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let handlerStatus = InstallEventHandler(
+        return InstallEventHandler(
             GetApplicationEventTarget(),
-            { _, _, context in
-                guard let context else { return OSStatus(eventNotHandledErr) }
+            { _, event, context in
+                guard let event, let context else { return OSStatus(eventNotHandledErr) }
+                var id = EventHotKeyID()
+                guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                        MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr,
+                      id.signature == QuickSendDesktop.shortcutSignature else { return OSStatus(eventNotHandledErr) }
                 let desktop = Unmanaged<QuickSendDesktop>.fromOpaque(context).takeUnretainedValue()
-                Task { @MainActor in desktop.showQuickSend() }
+                Task { @MainActor [id = id.id] in
+                    if desktop.shortcut?.id == id && !desktop.shortcutEditorOpen { desktop.showQuickSend() }
+                }
                 return noErr
             },
             1,
@@ -43,22 +153,99 @@ final class QuickSendDesktop {
             Unmanaged.passUnretained(self).toOpaque(),
             &shortcutHandler
         )
-        guard handlerStatus == noErr else {
-            NSLog("LocalSend could not install the quick-send shortcut handler: %d", handlerStatus)
+    }
+
+    private func registerShortcut(_ combination: QuickSendShortcut) -> OSStatus {
+        if let current = shortcut?.combination,
+           current.keyCode == combination.keyCode, current.modifiers == combination.modifiers { return noErr }
+        let handlerStatus = installShortcutHandler()
+        guard handlerStatus == noErr else { return handlerStatus }
+
+        // Keep the working shortcut registered until the replacement is accepted.
+        let id = EventHotKeyID(signature: Self.shortcutSignature, id: shortcut?.id == 1 ? 2 : 1)
+        var replacement: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            combination.keyCode, combination.modifiers, id, GetApplicationEventTarget(), UInt32(kEventHotKeyExclusive), &replacement
+        )
+        guard status == noErr, let replacement else { return status == noErr ? OSStatus(eventInternalErr) : status }
+        if let shortcut {
+            let removeStatus = UnregisterEventHotKey(shortcut.reference)
+            guard removeStatus == noErr else {
+                UnregisterEventHotKey(replacement)
+                return removeStatus
+            }
+        }
+        shortcut = (replacement, id.id, combination)
+        return noErr
+    }
+
+    private func updateShortcut(_ combination: QuickSendShortcut) -> OSStatus {
+        let status = registerShortcut(combination)
+        guard status == noErr else { return status }
+        if combination == .default {
+            UserDefaults.standard.removeObject(forKey: Self.shortcutPreference)
+        } else {
+            UserDefaults.standard.set(combination.stored, forKey: Self.shortcutPreference)
+        }
+        return noErr
+    }
+
+    func editShortcut(in window: NSWindow, completion: @escaping () -> Void) {
+        guard !shortcutEditorOpen, window.attachedSheet == nil else {
+            completion()
             return
         }
-        let id = EventHotKeyID(signature: 0x4C535153, id: 1)
-        let status = RegisterEventHotKey(
-            UInt32(kVK_ANSI_S), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &shortcut
-        )
-        if status != noErr {
-            NSLog("LocalSend could not register the quick-send shortcut: %d", status)
-            stopShortcut()
+        shortcutEditorOpen = true
+        var candidate = savedShortcut
+        let alert = NSAlert()
+        alert.messageText = copy("Quick-send shortcut", "快捷发送快捷键")
+        alert.informativeText = copy("Press a key combination using Control, Option, or Command.", "请按下包含 Control、Option 或 Command 的组合键。")
+        alert.addButton(withTitle: copy("Save", "保存"))
+        alert.addButton(withTitle: copy("Cancel", "取消")).keyEquivalent = "\u{1B}"
+        alert.addButton(withTitle: copy("Restore Default", "恢复默认"))
+        let preview = NSTextField(labelWithString: candidate.label)
+        preview.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        preview.font = .monospacedSystemFont(ofSize: 15, weight: .medium)
+        alert.accessoryView = preview
+
+        let sheet = alert.window
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.window === sheet else { return event }
+            if event.modifierFlags.intersection(keyModifiers).isEmpty,
+               [kVK_Escape, kVK_Return, kVK_ANSI_KeypadEnter, kVK_Tab, kVK_Space].contains(Int(event.keyCode)) {
+                return event
+            }
+            if !event.isARepeat {
+                if let combination = QuickSendShortcut(event: event) {
+                    candidate = combination
+                    preview.stringValue = combination.label
+                } else {
+                    NSSound.beep()
+                }
+            }
+            return nil
+        }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            defer { completion() }
+            guard let self else { return }
+            shortcutEditorOpen = false
+            guard response == .alertFirstButtonReturn || response == .alertThirdButtonReturn else { return }
+            let status = updateShortcut(response == .alertThirdButtonReturn ? .default : candidate)
+            guard status != noErr else {
+                shortcutDidChange?()
+                return
+            }
+            NSLog("LocalSend could not change the quick-send shortcut: %d", status)
+            let error = NSAlert()
+            error.messageText = copy("Could not set the shortcut", "无法设置快捷键")
+            error.informativeText = copy("This combination may be in use. Try a different one.", "此组合键可能已被占用，请尝试其他组合。")
+            error.beginSheetModal(for: window)
         }
     }
 
     func stopShortcut() {
-        if let shortcut { UnregisterEventHotKey(shortcut) }
+        if let shortcut { UnregisterEventHotKey(shortcut.reference) }
         if let shortcutHandler { RemoveEventHandler(shortcutHandler) }
         shortcut = nil
         shortcutHandler = nil
@@ -71,25 +258,47 @@ final class QuickSendDesktop {
 
     func showQuickSend() {
         if quickPanel == nil {
-            let panel = DesktopPanel(width: 258, height: 278)
+            let panel = DesktopPanel(width: 258, height: 278, dragHeaderHeight: 38)
             panel.identifier = NSUserInterfaceItemIdentifier("LocalSendQuickSend")
-            let view = QuickSendDropView(model: model) { [weak self] urls in self?.send(urls) }
+            if !panel.setFrameUsingName("LocalSendQuickSend") { panel.center() }
+            panel.setFrameAutosaveName("LocalSendQuickSend")
+            let view = QuickSendDropView(
+                model: model, sendFiles: { [weak self] urls in self?.send(urls) }, sendText: { [weak self] text in self?.send(text) }
+            )
             panel.contentView = view
             panel.onDismiss = { [weak view] in view?.setDragHighlight(false) }
             quickPanel = panel
             dropView = view
+            screenChanges = NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    if let panel = self?.quickPanel, panel.isVisible { self?.keepQuickSendOnScreen(panel) }
+                }
+            }
         }
         guard let panel = quickPanel else { return }
         if !panel.isVisible && !busy { model.message = nil }
+        if !panel.isVisible { keepQuickSendOnScreen(panel) }
         present(panel)
         panel.makeFirstResponder(dropView)
         if ready { channel?.invokeMethod("quickSendOpened", arguments: nil) }
     }
 
-    func showHistory() {
+    private func keepQuickSendOnScreen(_ panel: DesktopPanel) {
+        let frame = panel.frame
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        let screen = NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
+        if let screen {
+            let origin = QuickSendHistoryAnchor.clamp(frame.origin, panel: frame.size, to: screen.visibleFrame)
+            if origin != frame.origin { panel.setFrameOrigin(origin) }
+        }
+    }
+
+    func showHistory(anchor: QuickSendHistoryAnchor?) {
         guard ready else { return }
         if historyPanel == nil {
-            let panel = DesktopPanel(width: 350, height: 356)
+            let panel = DesktopPanel(width: 378, height: 356, dragHeaderHeight: 43, dragHeaderTrailingInset: 40)
             panel.identifier = NSUserInterfaceItemIdentifier("LocalSendTransferHistory")
             panel.contentView = NSHostingView(rootView: TransferHistoryView(model: historyModel) { [weak panel] in panel?.close() })
             panel.onDismiss = { [weak self] in
@@ -99,6 +308,14 @@ final class QuickSendDesktop {
             historyPanel = panel
         }
         guard let panel = historyPanel else { return }
+        if !panel.isVisible {
+            historyModel.actionError = nil
+            if let anchor, let screen = NSScreen.screens.first(where: { $0.frame.contains(anchor.click) }) {
+                panel.setFrameOrigin(anchor.origin(panel: panel.frame.size, visibleFrame: screen.visibleFrame))
+            } else {
+                panel.center()
+            }
+        }
         refreshHistory()
         present(panel)
         if historyTimer == nil {
@@ -121,7 +338,6 @@ final class QuickSendDesktop {
     }
 
     private func present(_ panel: DesktopPanel) {
-        if !panel.isVisible { panel.center() }
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
     }
@@ -143,7 +359,7 @@ final class QuickSendDesktop {
         let status = (values["status"] as? String).flatMap(QuickSendPhoneStatus.init(rawValue:)) ?? .unknown
         model.phoneStatus = status
         let checkedAt = (values["checkedAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
-        saveWidgetSnapshot(QuickSendWidgetSnapshot(status: status, checkedAt: checkedAt))
+        saveWidgetSnapshot(QuickSendWidgetSnapshot(status: status, checkedAt: checkedAt, alias: alias))
     }
 
     func updateProgress(_ values: [String: Any]) {
@@ -152,7 +368,10 @@ final class QuickSendDesktop {
     }
 
     func clearWidgetStatus() {
-        saveWidgetSnapshot(QuickSendWidgetSnapshot(status: .unknown, checkedAt: nil))
+        let alias = sharedDefaults.data(forKey: QuickSendWidgetSnapshot.key).flatMap {
+            try? JSONDecoder().decode(QuickSendWidgetSnapshot.self, from: $0)
+        }?.alias
+        saveWidgetSnapshot(QuickSendWidgetSnapshot(status: .unknown, checkedAt: nil, alias: alias))
     }
 
     private func saveWidgetSnapshot(_ snapshot: QuickSendWidgetSnapshot) {
@@ -166,12 +385,12 @@ final class QuickSendDesktop {
 
     private func send(_ urls: [URL]) {
         guard !busy else { return }
-        guard ready, let channel else {
+        guard ready, channel != nil else {
             model.message = copy("LocalSend is starting…", "LocalSend 正在启动…")
             return
         }
         guard !urls.isEmpty else {
-            model.message = copy("Copy or drop files from Finder.", "请从 Finder 复制或拖入文件。")
+            model.message = copy("Paste or drop files or text.", "请粘贴或拖入文件或文字。")
             return
         }
 
@@ -193,11 +412,31 @@ final class QuickSendDesktop {
             if !paths.contains(url.path) { paths.append(url.path) }
         }
 
+        submit("sendQuickFiles", arguments: paths) {
+            scopes.forEach { $0.stopAccessingSecurityScopedResource() }
+        }
+    }
+
+    private func send(_ text: String) {
+        guard !busy else { return }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            model.message = copy("No text to send.", "没有可发送的文字。")
+            return
+        }
+        submit("sendQuickText", arguments: text)
+    }
+
+    private func submit(_ method: String, arguments: Any, cleanup: @escaping () -> Void = {}) {
+        guard ready, let channel else {
+            cleanup()
+            model.message = copy("LocalSend is starting…", "LocalSend 正在启动…")
+            return
+        }
         busy = true
         model.message = copy("Waiting for the receiver…", "等待对方接收…")
         model.progress = nil
-        channel.invokeMethod("sendQuickFiles", arguments: paths) { [weak self] result in
-            scopes.forEach { $0.stopAccessingSecurityScopedResource() }
+        channel.invokeMethod(method, arguments: arguments) { [weak self] result in
+            cleanup()
             guard let self else { return }
             busy = false
             model.progress = nil
@@ -208,8 +447,12 @@ final class QuickSendDesktop {
 
 private final class DesktopPanel: NSPanel {
     var onDismiss: (() -> Void)?
+    private let dragHeaderHeight: CGFloat
+    private let dragHeaderTrailingInset: CGFloat
 
-    init(width: CGFloat, height: CGFloat) {
+    init(width: CGFloat, height: CGFloat, dragHeaderHeight: CGFloat, dragHeaderTrailingInset: CGFloat = 0) {
+        self.dragHeaderHeight = dragHeaderHeight
+        self.dragHeaderTrailingInset = dragHeaderTrailingInset
         super.init(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
         isFloatingPanel = true
@@ -218,11 +461,21 @@ private final class DesktopPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
-        isMovableByWindowBackground = true
         collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
     }
 
     override var canBecomeKey: Bool { true }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown {
+            let point = event.locationInWindow
+            if point.y >= frame.height - dragHeaderHeight, point.x < frame.width - dragHeaderTrailingInset {
+                performDrag(with: event)
+                return
+            }
+        }
+        super.sendEvent(event)
+    }
 
     override func close() {
         onDismiss?()
@@ -248,11 +501,13 @@ private final class DesktopPanel: NSPanel {
 
 private final class QuickSendDropView: NSView {
     private let model: QuickSendModel
-    private let submit: ([URL]) -> Void
+    private let sendFiles: ([URL]) -> Void
+    private let sendText: (String) -> Void
 
-    init(model: QuickSendModel, submit: @escaping ([URL]) -> Void) {
+    init(model: QuickSendModel, sendFiles: @escaping ([URL]) -> Void, sendText: @escaping (String) -> Void) {
         self.model = model
-        self.submit = submit
+        self.sendFiles = sendFiles
+        self.sendText = sendText
         super.init(frame: .zero)
         registerForDraggedTypes([.fileURL, .string])
         let hosting = NSHostingView(rootView: QuickSendView(model: model))
@@ -283,7 +538,7 @@ private final class QuickSendDropView: NSView {
         if window?.firstResponder === self,
            event.modifierFlags.intersection(keyModifiers) == .command,
            event.charactersIgnoringModifiers?.lowercased() == "v" {
-            submit(fileURLs(from: .general))
+            submit(.general)
             return true
         }
         return super.performKeyEquivalent(with: event)
@@ -298,11 +553,23 @@ private final class QuickSendDropView: NSView {
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         setDragHighlight(false)
-        submit(fileURLs(from: sender.draggingPasteboard))
-        return true
+        return submit(sender.draggingPasteboard)
     }
 
     func setDragHighlight(_ highlighted: Bool) { model.dragging = highlighted }
+
+    @discardableResult private func submit(_ pasteboard: NSPasteboard) -> Bool {
+        let urls = fileURLs(from: pasteboard)
+        if !urls.isEmpty {
+            sendFiles(urls)
+        } else if let text = pasteboard.string(forType: .string) {
+            sendText(text)
+        } else {
+            sendFiles([])
+            return false
+        }
+        return true
+    }
 
     private func fileURLs(from pasteboard: NSPasteboard) -> [URL] {
         pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
@@ -325,7 +592,7 @@ private struct QuickSendView: View {
         if let message = model.message { return message }
         if model.alias == nil { return copy("Choose a favorite in Settings.", "请在设置中选择收藏设备。") }
         if model.phoneStatus == .offline { return copy("Device unreachable", "设备不可达") }
-        return copy("Drop files to send", "拖入文件发送")
+        return copy("Drop files or text to send", "拖入文件或文字发送")
     }
 
     var body: some View {
@@ -346,7 +613,7 @@ private struct QuickSendView: View {
                 if let progress = model.progress {
                     ProgressView(value: progress).frame(width: 136)
                 } else {
-                    Text(copy("or press ⌘V", "或按 ⌘V 粘贴文件"))
+                    Text(copy("or press ⌘V to paste", "或按 ⌘V 粘贴"))
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
                 }
@@ -374,6 +641,9 @@ private struct TransferHistoryRow: Identifiable {
     let icon: String
     let color: Color
     let sent: Bool
+    let location: TransferHistoryFileLocation?
+    let canOpenFile: Bool
+    let canOpenFolder: Bool
 
     init?(_ values: [String: Any]) {
         guard let id = values["id"] as? String, let name = values["name"] as? String,
@@ -382,6 +652,14 @@ private struct TransferHistoryRow: Identifiable {
         self.name = name
         self.time = time
         self.sent = sent
+        let location = (values["path"] as? String).flatMap { path in
+            TransferHistoryFileLocation(path: path, encodedBookmark: values["bookmark"] as? String)
+        }
+        self.location = location
+        (canOpenFile, canOpenFolder) = location?.withURL { url in
+            let file = TransferHistoryFileLocation.isReadableFile(url)
+            return (file, file || TransferHistoryFileLocation.isReadableFolder(url.deletingLastPathComponent()))
+        } ?? (false, false)
         switch values["kind"] as? String {
         case "image": (icon, color) = ("photo", accent)
         case "video": (icon, color) = ("play.rectangle", .purple)
@@ -394,9 +672,58 @@ private struct TransferHistoryRow: Identifiable {
     }
 }
 
+private struct TransferHistoryFileLocation {
+    private let original: URL
+    private let bookmark: Data?
+
+    init?(path: String, encodedBookmark: String?) {
+        guard path.hasPrefix("/") else { return nil }
+        original = URL(fileURLWithPath: path)
+        bookmark = encodedBookmark.flatMap { Data(base64Encoded: $0) }
+    }
+
+    func withURL<T>(_ action: (URL) -> T) -> T {
+        var stale = false
+        if let bookmark,
+           let url = try? URL(
+               resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI],
+               relativeTo: nil, bookmarkDataIsStale: &stale
+           ), url.startAccessingSecurityScopedResource() {
+            defer { url.stopAccessingSecurityScopedResource() }
+            return action(url)
+        }
+        return action(original)
+    }
+
+    static func isReadableFile(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+            && FileManager.default.isReadableFile(atPath: url.path)
+    }
+
+    static func isReadableFolder(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            && FileManager.default.isReadableFile(atPath: url.path)
+    }
+
+    func openFile() -> Bool {
+        withURL { url in Self.isReadableFile(url) && NSWorkspace.shared.open(url) }
+    }
+
+    func openFolder() -> Bool {
+        withURL { url in
+            let folder = url.deletingLastPathComponent()
+            if Self.isReadableFile(url), NSWorkspace.shared.selectFile(url.path, inFileViewerRootedAtPath: folder.path) {
+                return true
+            }
+            return Self.isReadableFolder(folder) && NSWorkspace.shared.open(folder)
+        }
+    }
+}
+
 private final class TransferHistoryModel: ObservableObject {
     @Published var rows: [TransferHistoryRow] = []
     @Published var message = copy("Loading…", "正在加载…")
+    @Published var actionError: String?
 }
 
 private struct TransferHistoryView: View {
@@ -425,18 +752,24 @@ private struct TransferHistoryView: View {
                         ForEach(model.rows) { row in
                             Divider()
                             HStack(spacing: 8) {
-                                Image(systemName: row.icon).foregroundColor(row.color)
-                                    .frame(width: 25, height: 24)
-                                    .background(row.color.opacity(0.10)).cornerRadius(6).accessibilityHidden(true)
-                                Text(row.name).font(.system(size: 12, weight: .medium)).lineLimit(1).help(row.name)
-                                Spacer(minLength: 2)
-                                Text(row.time).font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1)
                                 Image(systemName: row.sent ? "arrow.up.right" : "arrow.down.left")
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundColor(row.sent ? accent : .blue)
                                     .frame(width: 21, height: 20)
                                     .background((row.sent ? accent : .blue).opacity(0.10)).cornerRadius(5)
                                     .accessibilityLabel(Text(row.sent ? copy("Sent", "已发送") : copy("Received", "已接收")))
+                                Image(systemName: row.icon).foregroundColor(row.color)
+                                    .frame(width: 25, height: 24)
+                                    .background(row.color.opacity(0.10)).cornerRadius(6).accessibilityHidden(true)
+                                Text(row.name).font(.system(size: 12, weight: .medium)).lineLimit(1).help(row.name)
+                                Spacer(minLength: 2)
+                                Text(row.time).font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1)
+                                actionButton("folder", label: copy("Open containing folder", "打开所在目录"), enabled: row.canOpenFolder) {
+                                    model.actionError = row.location?.openFolder() == true ? nil : copy("Could not open the folder.", "无法打开所在目录。")
+                                }
+                                actionButton("doc", label: copy("Open file", "打开文件"), enabled: row.canOpenFile) {
+                                    model.actionError = row.location?.openFile() == true ? nil : copy("Could not open the file.", "无法打开文件。")
+                                }
                             }
                             .frame(height: 35)
                             .padding(.horizontal, 4)
@@ -444,11 +777,31 @@ private struct TransferHistoryView: View {
                     }
                 }
             }
+            if let error = model.actionError {
+                Text(error)
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .padding(.top, 6)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(NSColor.windowBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func actionButton(_ icon: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
+        .help(label)
+        .accessibilityLabel(Text(label))
     }
 }

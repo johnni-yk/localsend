@@ -4,6 +4,8 @@ class MacTransferHistoryEntry {
   final String kind;
   final DateTime completedAt;
   final bool sent;
+  final String? path;
+  final String? bookmark;
 
   const MacTransferHistoryEntry({
     required this.id,
@@ -11,6 +13,8 @@ class MacTransferHistoryEntry {
     required this.kind,
     required this.completedAt,
     required this.sent,
+    this.path,
+    this.bookmark,
   });
 
   factory MacTransferHistoryEntry.fromJson(Map<String, dynamic> json) => MacTransferHistoryEntry(
@@ -21,6 +25,8 @@ class MacTransferHistoryEntry {
       json['completedAt'] as int,
     ),
     sent: json['sent'] as bool,
+    path: json['path'] as String?,
+    bookmark: json['bookmark'] as String?,
   );
 
   Map<String, Object> toJson() => {
@@ -29,6 +35,8 @@ class MacTransferHistoryEntry {
     'kind': kind,
     'completedAt': completedAt.millisecondsSinceEpoch,
     'sent': sent,
+    'path': ?path,
+    'bookmark': ?bookmark,
   };
 }
 

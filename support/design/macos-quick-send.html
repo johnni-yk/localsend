@@ -1,0 +1,831 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LocalSend · macOS 快捷发送设计</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #132b27;
+      background: #f6f8f6;
+      --teal: #00645a;
+      --muted: #53645e;
+      --line: #d8e1db;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    button { font: inherit; }
+
+    main {
+      width: min(100% - 64px, 1040px);
+      margin: 0 auto;
+      padding: clamp(40px, 8vw, 88px) 0 48px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      color: var(--teal);
+      font-size: 15px;
+      font-weight: 680;
+    }
+
+    .brand img { width: 24px; height: 24px; }
+
+    h1 {
+      margin: 15px 0 32px;
+      font-size: clamp(30px, 4.7vw, 50px);
+      font-weight: 710;
+      letter-spacing: -0.045em;
+      line-height: 1.15;
+    }
+
+    .examples {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 20px;
+    }
+
+    figure { margin: 0; min-width: 0; }
+
+    .scene {
+      display: grid;
+      place-items: center;
+      height: 364px;
+      overflow: hidden;
+      padding: 24px;
+      border: 1px solid #d0e0d7;
+      border-radius: 22px;
+    }
+
+    .window-scene {
+      background:
+        radial-gradient(ellipse at 24% 18%, #f3f8f2 0%, transparent 63%),
+        linear-gradient(140deg, #e4efe7, #ccdfd5);
+    }
+
+    .widget-scene {
+      background:
+        radial-gradient(ellipse at 78% 19%, #d4e9dc 0%, transparent 70%),
+        linear-gradient(145deg, #a9c7bb, #678f82);
+    }
+
+    .quick-window {
+      width: min(100%, 258px);
+      padding: 0 18px 18px;
+      border: 1px solid #fff;
+      border-radius: 17px;
+      background: #fcfdfc;
+      box-shadow: 0 24px 50px #1e42312b, 0 3px 9px #1e423119, 0 0 0 1px #24493913;
+    }
+
+    .device {
+      overflow: hidden;
+      margin: 0;
+      padding: 13px 0 12px;
+      font-size: 14px;
+      font-weight: 650;
+      line-height: 20px;
+      text-align: center;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .drop-zone {
+      display: grid;
+      place-items: center;
+      width: 100%;
+      aspect-ratio: 1;
+      padding: 12px;
+      border: 1px dashed #84a79b;
+      border-radius: 12px;
+      background: #f0f7f2;
+      color: var(--teal);
+      cursor: default;
+      text-align: center;
+      outline: none;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+
+    .drop-zone:focus,
+    .drop-zone[data-dragging="true"] {
+      border-color: #008777;
+      background: #e8f5ee;
+      box-shadow: 0 0 0 3px #00877729;
+    }
+
+    .drop-content {
+      display: grid;
+      justify-items: center;
+      gap: 8px;
+    }
+
+    .upload {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      margin-bottom: 4px;
+      border: 1px solid #cde3d7;
+      border-radius: 12px;
+      background: #e2f1e7;
+    }
+
+    .upload::before {
+      position: absolute;
+      top: 12px;
+      width: 8px;
+      height: 8px;
+      border-top: 1.6px solid currentColor;
+      border-left: 1.6px solid currentColor;
+      content: "";
+      transform: rotate(45deg);
+    }
+
+    .upload::after {
+      width: 18px;
+      height: 12px;
+      margin-top: 13px;
+      border: 1.6px solid currentColor;
+      border-top: 0;
+      border-radius: 0 0 4px 4px;
+      content: "";
+    }
+
+    .upload span {
+      position: absolute;
+      top: 12px;
+      width: 1.6px;
+      height: 13px;
+      border-radius: 2px;
+      background: currentColor;
+    }
+
+    .drop-label {
+      font-size: 14px;
+      font-weight: 650;
+      line-height: 20px;
+    }
+
+    .drop-hint {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 18px;
+    }
+
+    kbd {
+      display: inline-block;
+      padding: 0 4px;
+      border: 1px solid #cddbd2;
+      border-radius: 4px;
+      background: #fcfdfc;
+      color: #34564a;
+      font: inherit;
+      font-variant-numeric: tabular-nums;
+      line-height: 16px;
+      white-space: nowrap;
+    }
+
+    .widget-scene { position: relative; }
+
+    .desktop-widget {
+      position: relative;
+      width: 158px;
+      height: 158px;
+      border: 1px solid #ffffff36;
+      border-radius: 22px;
+      background: linear-gradient(150deg, #087467 0%, #00574e 56%, #00483f 100%);
+      box-shadow: 0 15px 30px #12382b43, inset 0 1px 0 #ffffff25;
+      color: white;
+    }
+
+    .widget-open {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: flex-start;
+      width: 100%;
+      padding: 14px 16px 16px;
+      border: 0;
+      border-radius: inherit;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .widget-open:hover { background: #ffffff0d; }
+
+    .widget-icon-button {
+      position: absolute;
+      top: 13px;
+      right: 13px;
+      display: grid;
+      place-items: center;
+      width: 33px;
+      height: 33px;
+      padding: 0;
+      border: 1px solid #ffffff38;
+      border-radius: 9px;
+      background: #ffffff12;
+      color: #d3f3e8;
+      cursor: pointer;
+    }
+
+    .widget-icon-button:hover { background: #ffffff27; }
+
+    .widget-open:focus-visible,
+    .widget-icon-button:focus-visible {
+      outline: 2px solid #d6ffe8;
+      outline-offset: 2px;
+    }
+
+    .phone {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      color: #c1dcd2;
+    }
+
+    .phone::before {
+      width: 13px;
+      height: 22px;
+      border: 1.5px solid currentColor;
+      border-radius: 4px;
+      content: "";
+    }
+
+    .phone::after {
+      position: absolute;
+      bottom: 8px;
+      width: 4px;
+      height: 1.5px;
+      border-radius: 2px;
+      background: currentColor;
+      content: "";
+    }
+
+    .phone[data-state="online"] { color: #adf6d1; }
+    .phone[data-state="online"]::before { background: currentColor; }
+    .phone[data-state="online"]::after { background: #267962; }
+
+    .phone[data-state="online"] span {
+      position: absolute;
+      right: 1px;
+      bottom: 3px;
+      display: grid;
+      place-items: center;
+      width: 14px;
+      height: 14px;
+      border: 1.5px solid #00645a;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .phone[data-state="online"] span::after {
+      width: 3px;
+      height: 5px;
+      margin-top: -1px;
+      border-right: 1.5px solid #00574e;
+      border-bottom: 1.5px solid #00574e;
+      content: "";
+      transform: rotate(45deg);
+    }
+
+    .phone[data-state="offline"] { color: #b3c6c1; }
+
+    .phone[data-state="offline"] span {
+      position: absolute;
+      width: 24px;
+      height: 1.5px;
+      border-radius: 3px;
+      background: currentColor;
+      box-shadow: 0 0 0 2px #06685b;
+      transform: rotate(-47deg);
+    }
+
+    .history-glyph {
+      position: relative;
+      width: 16px;
+      height: 16px;
+      border: 1.5px solid currentColor;
+      border-left-color: transparent;
+      border-radius: 50%;
+    }
+
+    .history-glyph::before {
+      position: absolute;
+      top: 0;
+      left: -2px;
+      width: 5px;
+      height: 5px;
+      border-bottom: 1.5px solid currentColor;
+      border-left: 1.5px solid currentColor;
+      content: "";
+    }
+
+    .history-glyph::after {
+      position: absolute;
+      top: 3px;
+      left: 6px;
+      width: 4px;
+      height: 4px;
+      border-bottom: 1.5px solid currentColor;
+      border-left: 1.5px solid currentColor;
+      content: "";
+    }
+
+    .widget-name {
+      margin-top: auto;
+      font-size: 17px;
+      font-weight: 690;
+      letter-spacing: -0.035em;
+      line-height: 1.2;
+    }
+
+    .status-preview {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px;
+      border: 1px solid #bfd5c9;
+      border-radius: 10px;
+      background: #e9f0eb;
+    }
+
+    .status-preview button {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: #46786d;
+      cursor: pointer;
+    }
+
+    .status-preview button[aria-pressed="true"] {
+      border-color: #00645a;
+      background: #00645a;
+      box-shadow: 0 0 0 1px #00645a;
+    }
+
+    .status-preview .phone {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) scale(0.72);
+    }
+    .status-preview button:focus-visible { outline: 2px solid #00645a; outline-offset: 2px; }
+
+    .widget-notice {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      margin: 0;
+      padding: 5px 9px;
+      border-radius: 7px;
+      background: #f8fcf9;
+      color: #2c5145;
+      font-size: 12px;
+      white-space: nowrap;
+      transform: translateX(-50%);
+    }
+
+    .history-panel {
+      width: min(100%, 308px);
+      padding: 6px 12px 10px;
+      border: 1px solid #fff;
+      border-radius: 16px;
+      background: #fcfdfc;
+      box-shadow: 0 22px 44px #163d3450, 0 0 0 1px #24493924;
+    }
+
+    .history-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 43px;
+      padding: 0 4px;
+    }
+
+    .history-header h3 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 680;
+      line-height: 20px;
+    }
+
+    .history-close {
+      display: grid;
+      place-items: center;
+      width: 25px;
+      height: 25px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: #edf2ee;
+      color: #43564f;
+      cursor: pointer;
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .history-close:hover { background: #dfeae2; }
+
+    .history-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .history-list li {
+      display: grid;
+      grid-template-columns: 26px minmax(0, 1fr) auto 23px;
+      align-items: center;
+      gap: 8px;
+      min-height: 34px;
+      padding: 3px 4px;
+      border-top: 1px solid #e9eeea;
+    }
+
+    .file-type {
+      display: grid;
+      place-items: center;
+      width: 25px;
+      height: 24px;
+      border-radius: 6px;
+      background: #edf2f0;
+      color: #47655b;
+    }
+
+    .file-type[data-type="image"] { background: #e7f3e9; color: #326c52; }
+    .file-type[data-type="pdf"] { background: #f8edeb; color: #994e47; }
+    .file-type[data-type="archive"] { background: #f6efe0; color: #7d5d23; }
+    .file-type[data-type="video"] { background: #ecebf7; color: #615692; }
+
+    .type-glyph {
+      position: relative;
+      width: 12px;
+      height: 13px;
+      border: 1.2px solid currentColor;
+      border-radius: 2px;
+    }
+
+    .type-glyph::after {
+      position: absolute;
+      right: 2px;
+      bottom: 2px;
+      left: 2px;
+      height: 1px;
+      background: currentColor;
+      box-shadow: 0 -3px currentColor;
+      content: "";
+    }
+
+    [data-type="image"] .type-glyph { width: 14px; height: 11px; }
+    [data-type="image"] .type-glyph::after {
+      height: 5px;
+      background: currentColor;
+      box-shadow: none;
+      clip-path: polygon(0 100%, 36% 18%, 58% 63%, 72% 43%, 100% 100%);
+    }
+
+    [data-type="pdf"] .type-glyph { width: 16px; height: 12px; }
+    [data-type="pdf"] .type-glyph::after {
+      inset: 0;
+      height: auto;
+      background: none;
+      box-shadow: none;
+      content: "PDF";
+      font-size: 5px;
+      font-weight: 750;
+      line-height: 10px;
+      text-align: center;
+    }
+
+    [data-type="archive"] .type-glyph::after {
+      top: 1px;
+      right: 3px;
+      bottom: auto;
+      left: auto;
+      width: 3px;
+      height: 7px;
+      background: repeating-linear-gradient(currentColor 0 1px, transparent 1px 2px);
+      box-shadow: none;
+    }
+
+    [data-type="video"] .type-glyph { width: 14px; height: 10px; }
+    [data-type="video"] .type-glyph::after {
+      top: 1px;
+      right: auto;
+      bottom: auto;
+      left: 4px;
+      width: 0;
+      height: 0;
+      border-top: 3px solid transparent;
+      border-bottom: 3px solid transparent;
+      border-left: 4px solid currentColor;
+      background: none;
+      box-shadow: none;
+    }
+
+    .history-filename {
+      overflow: hidden;
+      font-size: 12px;
+      font-weight: 580;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .history-list time,
+    .history-time {
+      color: #52655d;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .transfer-direction {
+      display: grid;
+      place-items: center;
+      width: 21px;
+      height: 20px;
+      border-radius: 5px;
+      background: #e0f2e8;
+      color: #00645a;
+      font-size: 13px;
+      line-height: 1;
+    }
+
+    .transfer-direction.received {
+      background: #e9eef3;
+      color: #435f77;
+    }
+
+    figcaption {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px 12px;
+      padding: 16px 2px 0;
+    }
+
+    figcaption h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 670;
+      line-height: 22px;
+    }
+
+    figcaption p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 22px;
+    }
+
+    footer {
+      margin-top: 26px;
+      padding: 15px 2px 0;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 20px;
+    }
+
+    @media (max-width: 660px) {
+      main { width: calc(100% - 36px); }
+      .examples { grid-template-columns: 1fr; gap: 24px; }
+      .scene { height: 332px; }
+      .widget-scene { height: 254px; }
+      .widget-scene:has(.history-panel:not([hidden])) { height: 352px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .drop-zone { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="brand"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAAACXBIWXMAAALFAAACxQGJ1n/vAAAAflBMVEUAAAAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAAgIAj3hhfAAAAKXRSTlMAAQUGBwgKCxATICEjJCUnLC4vODlTVGlqa6KjpM3S09fl5+jz9Pn8/feaTJ8AAAFKSURBVHjahdPpdoIwEAXgwQVUtKSyyRpUMNz3f8E6RD0Tqu33J0hyHHLmDjkCFcfKp0++tAEA0x7e7hJ5FSa1xz9dm9IE90UluzA5ci1TbkjYd+hXJKwHdHuxf8Z4IsfJ4Pw6selwS2kmu6F7VilhMrK2Sm3JSkeUj+83g/3/RdEAQJMvbZXePO4SrKcl0njQEbFVQFJ0wcslEhsHb1qWLQS9IOZxjbaennM4CmKVJvINjvzcwNHwOwUTkAISvh9m+LYJoCgGwunwjLq/DIGYD+z+OvB/icBAffrII4xPpCtiBRw5sbrlVni2ERqCtu3wZPiiK16uEUnB6n2z1sGz3f3JtiO37S4Wtt3Ds90lxvR3YDKDUkQuo5mUIydCa+ahHTm0MvbDmoRVL2IvBuc7CXeJkoPjjl6NSSVHTzq0dni13HX5PP5uln8AH+47MiVpehwAAAAASUVORK5CYII=" alt="">LocalSend / macOS</p>
+      <h1>快捷发送</h1>
+    </header>
+
+    <div class="examples">
+      <figure>
+        <div class="scene window-scene">
+          <div class="quick-window" aria-label="快捷发送窗口">
+            <p class="device" id="target-device">Pixel 9</p>
+            <button class="drop-zone" id="drop-zone" type="button" aria-describedby="target-device" aria-keyshortcuts="Meta+V">
+              <span class="drop-content">
+                <span class="upload" aria-hidden="true"><span></span></span>
+                <span class="drop-label" id="drop-label" aria-live="polite">拖入文件发送</span>
+                <span class="drop-hint">或按 <kbd>⌘ V</kbd> 粘贴文件</span>
+              </span>
+            </button>
+          </div>
+        </div>
+        <figcaption>
+          <h2>快捷发送窗口</h2>
+          <p><kbd>⌃ ⌥ S</kbd> 唤起</p>
+        </figcaption>
+      </figure>
+
+      <figure>
+        <div class="scene widget-scene">
+          <div class="desktop-widget" id="desktop-widget">
+            <button class="widget-open" id="widget-open" type="button" aria-label="打开 LocalSend 主界面">
+              <span class="phone" id="widget-phone" data-state="online" role="img" aria-label="手机可达"><span></span></span>
+              <span class="widget-name">LocalSend</span>
+            </button>
+            <button class="widget-icon-button" id="history-open" type="button" aria-label="打开文件历史" aria-controls="history-panel">
+              <span class="history-glyph" aria-hidden="true"></span>
+            </button>
+          </div>
+          <p class="widget-notice" id="widget-notice" role="status" hidden>打开 LocalSend 主界面</p>
+
+          <section class="history-panel" id="history-panel" role="dialog" aria-labelledby="history-title" hidden>
+            <header class="history-header">
+              <h3 id="history-title">文件历史</h3>
+              <button class="history-close" id="history-close" type="button" aria-label="关闭文件历史">×</button>
+            </header>
+            <ul class="history-list">
+              <li>
+                <span class="file-type" data-type="image" aria-hidden="true"><span class="type-glyph"></span></span>
+                <span class="history-filename" title="周末随拍.jpg">周末随拍.jpg</span>
+                <span class="history-time">刚刚</span>
+                <span class="transfer-direction received" role="img" aria-label="已接收"><span aria-hidden="true">↙</span></span>
+              </li>
+              <li>
+                <span class="file-type" data-type="pdf" aria-hidden="true"><span class="type-glyph"></span></span>
+                <span class="history-filename" title="设计评审.pdf">设计评审.pdf</span>
+                <span class="history-time">12 分钟前</span>
+                <span class="transfer-direction sent" role="img" aria-label="已发送"><span aria-hidden="true">↗</span></span>
+              </li>
+              <li>
+                <span class="file-type" data-type="archive" aria-hidden="true"><span class="type-glyph"></span></span>
+                <span class="history-filename" title="素材打包.zip">素材打包.zip</span>
+                <span class="history-time">1 小时前</span>
+                <span class="transfer-direction received" role="img" aria-label="已接收"><span aria-hidden="true">↙</span></span>
+              </li>
+              <li>
+                <span class="file-type" data-type="video" aria-hidden="true"><span class="type-glyph"></span></span>
+                <span class="history-filename" title="演示录屏.mp4">演示录屏.mp4</span>
+                <span class="history-time">4 小时前</span>
+                <span class="transfer-direction sent" role="img" aria-label="已发送"><span aria-hidden="true">↗</span></span>
+              </li>
+              <li>
+                <span class="file-type" data-type="document" aria-hidden="true"><span class="type-glyph"></span></span>
+                <span class="history-filename" title="行程清单.txt">行程清单.txt</span>
+                <span class="history-time">昨天</span>
+                <span class="transfer-direction received" role="img" aria-label="已接收"><span aria-hidden="true">↙</span></span>
+              </li>
+              <li>
+                <span class="file-type" data-type="image" aria-hidden="true"><span class="type-glyph"></span></span>
+                <span class="history-filename" title="参考截图.png">参考截图.png</span>
+                <span class="history-time">前天</span>
+                <span class="transfer-direction sent" role="img" aria-label="已发送"><span aria-hidden="true">↗</span></span>
+              </li>
+              <li>
+                <span class="file-type" data-type="pdf" aria-hidden="true"><span class="type-glyph"></span></span>
+                <span class="history-filename" title="报销凭证.pdf">报销凭证.pdf</span>
+                <time datetime="2026-11-22">2026-11-22</time>
+                <span class="transfer-direction received" role="img" aria-label="已接收"><span aria-hidden="true">↙</span></span>
+              </li>
+            </ul>
+          </section>
+        </div>
+        <figcaption>
+          <h2>桌面小组件</h2>
+          <div class="status-preview" role="group" aria-label="切换手机图标状态预览">
+            <button type="button" data-preview-state="online" aria-label="可达" aria-pressed="true"><span class="phone" data-state="online" aria-hidden="true"><span></span></span></button>
+            <button type="button" data-preview-state="offline" aria-label="不可达" aria-pressed="false"><span class="phone" data-state="offline" aria-hidden="true"><span></span></span></button>
+            <button type="button" data-preview-state="unknown" aria-label="未确认" aria-pressed="false"><span class="phone" data-state="unknown" aria-hidden="true"><span></span></span></button>
+          </div>
+          <p>单击主体打开主界面</p>
+        </figcaption>
+      </figure>
+    </div>
+
+    <footer>交互预览 · 使用示例设备模拟发送</footer>
+  </main>
+
+  <script>
+    const dropZone = document.getElementById("drop-zone");
+    const dropLabel = document.getElementById("drop-label");
+    const desktopWidget = document.getElementById("desktop-widget");
+    const widgetOpen = document.getElementById("widget-open");
+    const widgetPhone = document.getElementById("widget-phone");
+    const widgetNotice = document.getElementById("widget-notice");
+    const historyPanel = document.getElementById("history-panel");
+    const historyOpen = document.getElementById("history-open");
+    const historyClose = document.getElementById("history-close");
+    const stateButtons = document.querySelectorAll("[data-preview-state]");
+    let noticeTimer;
+    let resetTimer;
+
+    function showSendFeedback(label) {
+      window.clearTimeout(resetTimer);
+      dropLabel.textContent = label;
+      resetTimer = window.setTimeout(() => {
+        dropLabel.textContent = "拖入文件发送";
+      }, 2200);
+    }
+
+    function focusSendWindow() {
+      dropZone.focus();
+    }
+
+    widgetOpen.addEventListener("click", () => {
+      window.clearTimeout(noticeTimer);
+      widgetNotice.hidden = false;
+      noticeTimer = window.setTimeout(() => {
+        widgetNotice.hidden = true;
+      }, 1800);
+    });
+
+    historyOpen.addEventListener("click", () => {
+      widgetNotice.hidden = true;
+      desktopWidget.hidden = true;
+      historyPanel.hidden = false;
+      historyClose.focus({ preventScroll: true });
+    });
+
+    function closeHistory() {
+      historyPanel.hidden = true;
+      desktopWidget.hidden = false;
+      historyOpen.focus({ preventScroll: true });
+    }
+
+    historyClose.addEventListener("click", closeHistory);
+    historyPanel.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeHistory();
+    });
+
+    for (const stateButton of stateButtons) {
+      stateButton.addEventListener("click", () => {
+        widgetPhone.dataset.state = stateButton.dataset.previewState;
+        widgetPhone.setAttribute("aria-label", `手机${stateButton.getAttribute("aria-label")}`);
+        for (const button of stateButtons) {
+          button.setAttribute("aria-pressed", String(button === stateButton));
+        }
+      });
+    }
+
+    document.addEventListener("keydown", (event) => {
+      if (event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey && event.code === "KeyS") {
+        event.preventDefault();
+        focusSendWindow();
+      }
+    });
+
+    dropZone.addEventListener("paste", (event) => {
+      event.preventDefault();
+      showSendFeedback("已触发粘贴");
+    });
+
+    dropZone.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      if (event.dataTransfer.types.includes("Files")) {
+        event.dataTransfer.dropEffect = "copy";
+        dropZone.dataset.dragging = "true";
+      }
+    });
+
+    dropZone.addEventListener("dragleave", (event) => {
+      if (!dropZone.contains(event.relatedTarget)) {
+        delete dropZone.dataset.dragging;
+      }
+    });
+
+    dropZone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      delete dropZone.dataset.dragging;
+      const count = event.dataTransfer.files.length;
+      if (count === 0) return;
+      focusSendWindow();
+      showSendFeedback(`已模拟发送 ${count} 个文件`);
+    });
+  </script>
+</body>
+</html>

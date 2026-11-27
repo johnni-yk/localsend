@@ -630,8 +630,15 @@ class SettingsTab extends StatelessWidget {
   }
 }
 
-class _MacDesktopSettings extends StatelessWidget {
+class _MacDesktopSettings extends StatefulWidget {
   const _MacDesktopSettings();
+
+  @override
+  State<_MacDesktopSettings> createState() => _MacDesktopSettingsState();
+}
+
+class _MacDesktopSettingsState extends State<_MacDesktopSettings> {
+  late Future<MacQuickSendShortcut?> _shortcut = getMacQuickSendShortcut();
 
   @override
   Widget build(BuildContext context) {
@@ -665,9 +672,26 @@ class _MacDesktopSettings extends StatelessWidget {
             onChanged: (value) async => ref.notifier(macDesktopProvider).setTarget(value.isEmpty ? null : value),
           ),
         ),
+        FutureBuilder(
+          future: _shortcut,
+          builder: (context, snapshot) {
+            final shortcut = snapshot.data;
+            final unavailable = macDesktopText('Unavailable', '不可用');
+            return _ButtonEntry(
+              label: macDesktopText('Quick-send shortcut', '快捷发送快捷键'),
+              description: shortcut == null
+                  ? (snapshot.connectionState == ConnectionState.done ? unavailable : null)
+                  : shortcut.registered
+                  ? shortcut.label
+                  : '${shortcut.label} · $unavailable',
+              buttonLabel: t.general.edit,
+              onTap: () => setState(() => _shortcut = editMacQuickSendShortcut()),
+            );
+          },
+        ),
         _ButtonEntry(
           label: macDesktopText('Open quick send', '打开快捷发送'),
-          buttonLabel: '⌃⌥S',
+          buttonLabel: t.general.open,
           onTap: showMacQuickSend,
         ),
       ],
@@ -763,11 +787,13 @@ class _BooleanEntry extends StatelessWidget {
 /// A specialized version of [_SettingsEntry].
 class _ButtonEntry extends StatelessWidget {
   final String label;
+  final String? description;
   final String buttonLabel;
   final void Function() onTap;
 
   const _ButtonEntry({
     required this.label,
+    this.description,
     required this.buttonLabel,
     required this.onTap,
   });
@@ -776,6 +802,7 @@ class _ButtonEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     return _SettingsEntry(
       label: label,
+      description: description,
       child: TextButton(
         style: TextButton.styleFrom(
           backgroundColor: Theme.of(context).inputDecorationTheme.fillColor,

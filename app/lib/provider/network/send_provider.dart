@@ -18,6 +18,7 @@ import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/message_preview.dart';
+import 'package:localsend_app/util/native/macos_channel.dart' show createMacHistoryBookmark;
 import 'package:localsend_app/widget/dialogs/pin_dialog.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
@@ -95,6 +96,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     required bool background,
     ({
       void Function(String) sessionCreated,
+      void Function() messageAcknowledged,
       Future<void> Function(bool) pinVisible,
     })?
     quickSend,
@@ -401,6 +403,9 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       // Nothing selected
       // Interpret this as "Read and close"
       fileMap = {};
+      if (requestState.files.length == 1 && requestState.files.values.single.file.preview != null) {
+        quickSend?.messageAcknowledged();
+      }
     } else {
       try {
         fileMap = response.response!.files;
@@ -751,24 +756,31 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
                 );
             final file = sessionState.files[event.fileId];
             if (defaultTargetPlatform == TargetPlatform.macOS && file != null && (file.file.fileType != FileType.text || file.path != null)) {
-              try {
-                await ref
-                    .read(persistenceProvider)
-                    .recordMacSentFile(
-                      MacTransferHistoryEntry(
-                        id: file.file.id,
-                        name: file.file.fileName,
-                        kind: file.file.fileType.name,
-                        completedAt: DateTime.now(),
-                        sent: true,
-                      ),
-                    );
-              } catch (error, stackTrace) {
-                _logger.warning(
-                  'Could not save the sent file to history.',
-                  error,
-                  stackTrace,
-                );
+              final persistence = ref.read(persistenceProvider);
+              if (persistence.isSaveToHistory()) {
+                final completedAt = DateTime.now();
+                final path = file.path;
+                String? bookmark;
+                try {
+                  if (path != null) bookmark = await createMacHistoryBookmark(path);
+                } catch (error, stackTrace) {
+                  _logger.fine('Could not bookmark the sent file for history.', error, stackTrace);
+                }
+                try {
+                  await persistence.recordMacSentFile(
+                    MacTransferHistoryEntry(
+                      id: file.file.id,
+                      name: file.file.fileName,
+                      kind: file.file.fileType.name,
+                      completedAt: completedAt,
+                      sent: true,
+                      path: path,
+                      bookmark: bookmark,
+                    ),
+                  );
+                } catch (error, stackTrace) {
+                  _logger.warning('Could not save the sent file to history.', error, stackTrace);
+                }
               }
             }
           case HttpUploadFileFailedEvent():

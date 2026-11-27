@@ -18,9 +18,12 @@ Future<void> configureWindowFrameAutosave({required bool enabled}) async {
 }
 
 Future<void> setupStatusBar({required bool visible}) async {
+  final chinese = LocaleSettings.currentLocale.languageCode == 'zh';
   await _methodChannel.invokeMethod('setupStatusBar', {
     'open': t.tray.open,
     'quit': t.tray.close,
+    'quickSend': chinese ? '快捷发送' : 'Quick Send',
+    'shortcutUnavailable': chinese ? '不可用' : 'Unavailable',
     'visible': visible,
   });
 }
@@ -28,6 +31,20 @@ Future<void> setupStatusBar({required bool visible}) async {
 Future<void> setMacStatusBarVisible(bool visible) => _methodChannel.invokeMethod<void>('setStatusBarVisible', visible);
 
 Future<void> showMacQuickSend() => _methodChannel.invokeMethod<void>('showQuickSend');
+
+typedef MacQuickSendShortcut = ({String label, bool registered});
+
+Future<MacQuickSendShortcut?> getMacQuickSendShortcut() => _readShortcut('getQuickSendShortcut');
+
+Future<MacQuickSendShortcut?> editMacQuickSendShortcut() => _readShortcut('editQuickSendShortcut');
+
+Future<MacQuickSendShortcut?> _readShortcut(String method) async {
+  final value = await _methodChannel.invokeMapMethod<String, Object>(method);
+  final label = value?['label'];
+  return label is String ? (label: label, registered: value?['registered'] == true) : null;
+}
+
+Future<String?> createMacHistoryBookmark(String path) => _methodChannel.invokeMethod<String>('createQuickSendHistoryBookmark', path);
 
 Future<bool> hasPendingMacHistoryWidgetRoute() async => await _methodChannel.invokeMethod<bool>('hasPendingHistoryWidgetRoute') ?? false;
 

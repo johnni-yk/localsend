@@ -995,6 +995,11 @@
 				DEVELOPMENT_TEAM = 3W7H4PYMCV;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = QuickSendWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = org.localsend.localsendApp.QuickSendWidget;
@@ -1015,6 +1020,11 @@
 				DEVELOPMENT_TEAM = 3W7H4PYMCV;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = QuickSendWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = org.localsend.localsendApp.QuickSendWidget;
@@ -1035,6 +1045,11 @@
 				DEVELOPMENT_TEAM = 3W7H4PYMCV;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = QuickSendWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = org.localsend.localsendApp.QuickSendWidget;

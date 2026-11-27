@@ -91,9 +91,16 @@ void main() {
       kind: 'text',
       completedAt: now.add(const Duration(seconds: 1)),
       sent: true,
+      path: '/Users/test/Downloads/sent.txt',
+      bookmark: 'test-bookmark',
     );
     final encoded = MacTransferHistoryEntry.fromJson(sent.toJson());
     expect(encoded.completedAt, sent.completedAt);
+    expect(encoded.path, sent.path);
+    expect(encoded.bookmark, sent.bookmark);
+    final legacy = MacTransferHistoryEntry.fromJson(received.toJson());
+    expect(legacy.path, isNull);
+    expect(legacy.bookmark, isNull);
     expect(
       mergeMacTransferHistory([
         [received],

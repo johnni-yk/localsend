@@ -1,4 +1,4 @@
-import 'dart:convert' show jsonDecode, utf8;
+import 'dart:convert' show jsonDecode;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -15,10 +15,8 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:share_handler/share_handler.dart';
-import 'package:uuid/uuid.dart';
 
 final _logger = Logger('SelectedSendingFiles');
-const _uuid = Uuid();
 
 /// Manages files selected for sending.
 /// Will stay alive even after a session has been completed to send the same files to another device.
@@ -43,18 +41,7 @@ class AddMessageAction extends ReduxAction<SelectedSendingFilesNotifier, List<Cr
 
   @override
   List<CrossFile> reduce() {
-    final List<int> bytes = utf8.encode(message);
-    final file = CrossFile(
-      name: '${_uuid.v4()}.txt',
-      fileType: FileType.text,
-      size: bytes.length,
-      thumbnail: null,
-      asset: null,
-      path: null,
-      bytes: bytes,
-      lastModified: null,
-      lastAccessed: null,
-    );
+    final file = CrossFileConverters.convertMessage(message);
 
     return List.unmodifiable(
       [

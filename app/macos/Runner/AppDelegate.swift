@@ -13,9 +13,13 @@ enum DockIcon: CaseIterable {
 @main
 class AppDelegate: FlutterAppDelegate {
     private var statusItem: NSStatusItem?
+    private var quickSendMenuItem: NSMenuItem?
+    private var quickSendMenuTitle = ""
+    private var shortcutUnavailableTitle = ""
     private var channel: FlutterMethodChannel?
     @MainActor private lazy var quickSend = QuickSendDesktop()
     private var widgetRoutes = QuickSendWidgetRoutes()
+    private var historyAnchor: QuickSendHistoryAnchor?
     private var pendingFilesObservation: Defaults.Observation?
     private var pendingStringsObservation: Defaults.Observation?
     private var isLaunchedAsLoginItem: Bool?
@@ -42,6 +46,7 @@ class AppDelegate: FlutterAppDelegate {
             }
         }
         quickSend.channel = channel
+        quickSend.shortcutDidChange = { [weak self] in self?.updateQuickSendMenuItem() }
     }
 
     override func applicationDidFinishLaunching(_ notification: Notification) {
@@ -93,7 +98,10 @@ class AppDelegate: FlutterAppDelegate {
         }
     }
     
-    private func setupStatusBarItem(i18n: [String: String]) {
+    @MainActor private func setupStatusBarItem(i18n: [String: String]) {
+        quickSendMenuTitle = i18n["quickSend"] ?? "Quick Send"
+        shortcutUnavailableTitle = i18n["shortcutUnavailable"] ?? "Unavailable"
+        updateQuickSendMenuItem()
         guard statusItem == nil else { return }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem?.button {
@@ -107,6 +115,12 @@ class AppDelegate: FlutterAppDelegate {
             let openString = i18n["open"]!
             let openItem = NSMenuItem(title: openString, action: #selector(showLocalSendFromMenuBar), keyEquivalent: "o")
             menu.addItem(openItem)
+
+            let quickSendItem = NSMenuItem(title: quickSendMenuTitle, action: #selector(showQuickSendFromMenuBar), keyEquivalent: "")
+            quickSendItem.target = self
+            menu.addItem(quickSendItem)
+            quickSendMenuItem = quickSendItem
+            updateQuickSendMenuItem()
             
             let quitString = i18n["quit"]!
             let quitItem = NSMenuItem(title: quitString, action: #selector(quitApp), keyEquivalent: "q")
@@ -129,6 +143,16 @@ class AppDelegate: FlutterAppDelegate {
     
     @objc func showLocalSendFromMenuBar() {
         channel?.invokeMethod("showLocalSendFromMenuBar", arguments: nil)
+    }
+
+    @MainActor private func updateQuickSendMenuItem() {
+        let shortcut = quickSend.shortcutStatus
+        let unavailable = shortcut.registered ? "" : " · \(shortcutUnavailableTitle)"
+        quickSendMenuItem?.title = "\(quickSendMenuTitle)    \(shortcut.label)\(unavailable)"
+    }
+
+    @MainActor @objc private func showQuickSendFromMenuBar() {
+        quickSend.showQuickSend()
     }
     
     @objc private func quitApp() {
@@ -175,7 +199,11 @@ class AppDelegate: FlutterAppDelegate {
                 result(FlutterError(code: "INVALID_ARGUMENT", message: "Expected status bar options", details: nil))
                 return
             }
-            setupStatusBarItem(i18n: ["open": open, "quit": quit])
+            setupStatusBarItem(i18n: [
+                "open": open, "quit": quit,
+                "quickSend": arguments["quickSend"] as? String ?? "Quick Send",
+                "shortcutUnavailable": arguments["shortcutUnavailable"] as? String ?? "Unavailable",
+            ])
             statusItem?.isVisible = visible
             result(nil)
         case "setStatusBarVisible":
@@ -188,6 +216,22 @@ class AppDelegate: FlutterAppDelegate {
         case "showQuickSend":
             quickSend.showQuickSend()
             result(nil)
+        case "editQuickSendShortcut":
+            if let window = mainFlutterWindow {
+                quickSend.editShortcut(in: window) { [weak self] in result(self?.quickSend.shortcutValue) }
+            } else {
+                result(quickSend.shortcutValue)
+            }
+        case "getQuickSendShortcut":
+            result(quickSend.shortcutValue)
+        case "createQuickSendHistoryBookmark":
+            let bookmark = (call.arguments as? String).flatMap { path in
+                try? URL(fileURLWithPath: path).bookmarkData(
+                    options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+                    includingResourceValuesForKeys: nil, relativeTo: nil
+                )
+            }
+            result(bookmark?.base64EncodedString())
         case "updateQuickSendTarget":
             if let arguments = call.arguments as? [String: Any] { quickSend.updateTarget(arguments) }
             result(nil)
@@ -340,6 +384,10 @@ class AppDelegate: FlutterAppDelegate {
     override func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
             if url.scheme == QuickSendWidgetRoute.scheme {
+                let width = QuickSendWidgetRoute.historyWidgetWidth(in: url)
+                if width != nil || url == QuickSendWidgetRoute.history.url {
+                    historyAnchor = QuickSendHistoryAnchor(click: NSEvent.mouseLocation, widgetWidth: width ?? 155)
+                }
                 if let route = widgetRoutes.accept(url) { openWidgetRoute(route) }
             } else if url.isFileURL {
                 if let fileBookmark = createBookmarkForFile(at: url) {
@@ -354,7 +402,10 @@ class AppDelegate: FlutterAppDelegate {
     @MainActor private func openWidgetRoute(_ route: QuickSendWidgetRoute) {
         switch route {
         case .main: showLocalSendFromMenuBar()
-        case .history: quickSend.showHistory()
+        case .history:
+            quickSend.showHistory(anchor: historyAnchor)
+            historyAnchor = nil
+        case .send: quickSend.showQuickSend()
         }
     }
     // END: handle opened files
